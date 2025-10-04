@@ -1,0 +1,319 @@
+{% extends 'base.html' %}
+
+{% block title %}Панель даних{% endblock %}
+
+{% block content %}
+<section class="page-header">
+    <div class="page-header__intro">
+        <span class="badge badge--accent">CKAN Dashboard</span>
+        <h2>Пошук та експорт відкритих даних</h2>
+        <p>Знаходьте необхідні набори, аналізуйте їх склад та формуйте звіти одним кліком.</p>
+        <ul class="page-header__highlights">
+            <li>Підтримка приватних і публічних наборів</li>
+            <li>Експорт у CSV або Excel</li>
+            <li>Моніторинг активних завдань</li>
+        </ul>
+    </div>
+    <div class="page-header__metric">
+        <span class="metric-label">Набори в останньому пошуку</span>
+        <span class="metric-value">{{ total|default:0 }}</span>
+        {% if api_url %}
+            <span class="metric-caption">Дані з <code>{{ api_url }}</code></span>
+        {% else %}
+            <span class="metric-caption">Виконайте пошук, щоб побачити статистику</span>
+        {% endif %}
+    </div>
+</section>
+
+<section class="dashboard-flow">
+    <form method="post" class="card card--form" novalidate>
+        {% csrf_token %}
+        {{ form.non_field_errors }}
+        <header class="card__header">
+            <div>
+                <span class="badge badge--muted">Налаштування</span>
+                <h3>Параметри пошуку</h3>
+            </div>
+            <p>Вкажіть портал, пошуковий запит та формат експорту, щоб розпочати.</p>
+        </header>
+        <div class="form-grid">
+            <div class="form-field">
+                {{ form.base_url.label_tag }}
+                {{ form.base_url }}
+                <small>{{ form.base_url.help_text }}</small>
+                {{ form.base_url.errors }}
+            </div>
+            <div class="form-field">
+                {{ form.query.label_tag }}
+                {{ form.query }}
+                <small>{{ form.query.help_text }}</small>
+                {{ form.query.errors }}
+            </div>
+            <div class="form-field">
+                {{ form.rows.label_tag }}
+                {{ form.rows }}
+                {{ form.rows.errors }}
+            </div>
+            <div class="form-field">
+                {{ form.api_key.label_tag }}
+                {{ form.api_key }}
+                <small>{{ form.api_key.help_text }}</small>
+                {{ form.api_key.errors }}
+            </div>
+            <div class="form-field">
+                {{ form.export_format.label_tag }}
+                {{ form.export_format }}
+                {{ form.export_format.errors }}
+            </div>
+        </div>
+        <div class="form-actions">
+            <button type="submit" name="action" value="search" class="btn btn--primary">Знайти набори</button>
+            <button type="submit" name="action" value="download" class="btn btn--ghost">Експорт наборів</button>
+            <button type="submit" name="action" value="download_resources" class="btn btn--ghost">Експорт ресурсів</button>
+        </div>
+    </form>
+
+    <div class="card card--jobs">
+        <header class="card__header">
+            <div>
+                <span class="badge badge--muted">Експорти</span>
+                <h3>Останні завдання</h3>
+            </div>
+            <p>Відстежуйте статус та завантажуйте сформовані файли.</p>
+        </header>
+        {% if export_jobs %}
+        <ul id="export-jobs" class="job-list">
+            {% for job in export_jobs %}
+            <li class="job-card export-job" data-job-id="{{ job.id }}" data-status="{{ job.status }}" data-status-url="{% url 'dashboard:export_status' job.id %}">
+                <div class="job-card__top">
+                    <span class="chip chip--accent">{{ job.get_action_display }}</span>
+                    <span class="status-badge job-status status-{{ job.status }}">{{ job.get_status_display }}</span>
+                </div>
+                <div class="job-card__body">
+                    <p class="job-card__meta">Створено {{ job.created_at|date:'d.m.Y H:i' }}</p>
+                    <p class="job-card__meta">Портал: <a href="{{ job.base_url }}" target="_blank" rel="noopener">{{ job.base_url }}</a></p>
+                    {% if job.message %}
+                    <p class="job-card__message job-message">{{ job.message }}</p>
+                    {% endif %}
+                </div>
+                <div class="job-card__footer">
+                    {% if job.file %}
+                    <a class="btn btn--text job-download" href="{{ job.file.url }}" download>Завантажити</a>
+                    {% else %}
+                    <span class="job-card__hint">Файл з'явиться після завершення</span>
+                    {% endif %}
+                    <button type="button" class="btn btn--text job-delete" data-delete-url="{% url 'dashboard:export_delete' job.id %}">Видалити</button>
+                </div>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <div class="job-empty">
+            <p>Ще немає запущених експортів. Сформуйте запит, щоб побачити історію.</p>
+        </div>
+        {% endif %}
+    </div>
+
+    {% if error %}
+    <div class="card card--message card--error">
+        <h3>Не вдалося отримати дані</h3>
+        <p>{{ error }}</p>
+    </div>
+    {% endif %}
+
+    {% if datasets %}
+    <div class="card card--results">
+        <header class="card__header card__header--inline">
+            <div>
+                <span class="badge badge--muted">Результати</span>
+                <h3>Знайдено {{ total }} наборів</h3>
+            </div>
+            {% if api_url %}
+            <a class="pill-link" href="{{ api_url }}" target="_blank" rel="noopener">Відкрити API</a>
+            {% endif %}
+        </header>
+        <div class="dataset-grid">
+            {% for dataset in datasets %}
+            <article class="dataset-card">
+                <div class="dataset-card__header">
+                    <h4>{{ dataset.title|default:dataset.name }}</h4>
+                    {% if dataset.num_resources %}
+                    <span class="chip">{{ dataset.num_resources }} ресурсів</span>
+                    {% endif %}
+                </div>
+                {% with dataset.dataset_url as dataset_url %}
+                <div class="dataset-card__link">
+                    <span>Посилання: <a href="{{ dataset_url }}" target="_blank" rel="noopener" title="{{ dataset_url }}">{{ dataset_url|truncatechars:48 }}</a></span>
+                    <button type="button" class="btn btn--text dataset-json-toggle" data-target="#dataset-json-{{ forloop.counter0 }}" aria-expanded="false">Показати API</button>
+                </div>
+                {% endwith %}
+                <pre id="dataset-json-{{ forloop.counter0 }}" class="dataset-json" hidden>{{ dataset.raw_json|escape }}</pre>
+                <p class="dataset-card__description">{{ dataset.notes|default:'Опис відсутній' }}</p>
+                <dl class="dataset-meta">
+                    <dt>Ідентифікатор</dt>
+                    <dd>{{ dataset.id }}</dd>
+                    <dt>Організація</dt>
+                    <dd>{{ dataset.organization.title|default:'Не вказано' }}</dd>
+                    <dt>Оновлено</dt>
+                    <dd>{{ dataset.metadata_modified|default:'-' }}</dd>
+                    {% if dataset.tags %}
+                    <dt>Теги</dt>
+                    <dd class="tag-wrapper">
+                        {% for tag in dataset.tags %}
+                            <span class="chip chip--ghost">{{ tag.display_name|default:tag.name|default:tag }}</span>
+                        {% endfor %}
+                    </dd>
+                    {% endif %}
+                </dl>
+            </article>
+            {% endfor %}
+        </div>
+    </div>
+    {% elif datasets is not none and not error %}
+    <div class="card card--empty">
+        <h3>Нічого не знайдено</h3>
+        <p>Спробуйте змінити пошуковий запит або збільшити кількість рядків.</p>
+    </div>
+    {% endif %}
+</section>
+{% endblock %}
+
+{% block extra_scripts %}
+{{ block.super }}
+<script>
+(function () {
+    const list = document.getElementById('export-jobs');
+    if (!list) {
+        return;
+    }
+
+    const FINISHED = new Set(['success', 'failed']);
+
+    function getCsrfToken() {
+        const input = document.querySelector('input[name="csrfmiddlewaretoken"]');
+        if (input) {
+            return input.value;
+        }
+        const match = document.cookie && document.cookie.match(/csrftoken=([^;]+)/);
+        return match ? decodeURIComponent(match[1]) : '';
+    }
+
+    const csrfToken = getCsrfToken();
+
+
+    function attachDatasetJsonToggles() {
+        const buttons = document.querySelectorAll('.dataset-json-toggle');
+        buttons.forEach((button) => {
+            if (button.dataset.bound === 'true') {
+                return;
+            }
+            const targetSelector = button.dataset.target;
+            const target = document.querySelector(targetSelector);
+            if (!target) {
+                return;
+            }
+            button.dataset.bound = 'true';
+            button.addEventListener('click', () => {
+                const isHidden = target.hasAttribute('hidden');
+                if (isHidden) {
+                    target.removeAttribute('hidden');
+                    button.textContent = 'Сховати API';
+                    button.setAttribute('aria-expanded', 'true');
+                } else {
+                    target.setAttribute('hidden', '');
+                    button.textContent = 'Показати API';
+                    button.setAttribute('aria-expanded', 'false');
+                }
+            });
+        });
+    }
+
+    function attachDeletionHandlers() {
+        const buttons = list.querySelectorAll('.job-delete');
+        buttons.forEach((button) => {
+            if (button.dataset.bound === 'true') {
+                return;
+            }
+            button.dataset.bound = 'true';
+            button.addEventListener('click', () => {
+                const jobEl = button.closest('.export-job');
+                if (!jobEl) {
+                    return;
+                }
+                if (!window.confirm('Видалити експорт?')) {
+                    return;
+                }
+                button.disabled = true;
+                fetch(button.dataset.deleteUrl, {
+                    method: 'POST',
+                    headers: {
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'X-CSRFToken': csrfToken,
+                    },
+                    credentials: 'same-origin',
+                })
+                    .then((response) => {
+                        if (!response.ok) {
+                            throw new Error(`Статус ${response.status}`);
+                        }
+                        jobEl.remove();
+                    })
+                    .catch((error) => {
+                        console.error('Не вдалося видалити експорт', error);
+                        button.disabled = false;
+                        alert('Не вдалося видалити експорт. Спробуйте пізніше.');
+                    });
+            });
+        });
+    }
+
+    function updateJobElement(jobEl, data) {
+        jobEl.dataset.status = data.status;
+        const statusEl = jobEl.querySelector('.job-status');
+        if (statusEl) {
+            statusEl.textContent = data.status_display;
+            statusEl.className = `status-badge job-status status-${data.status}`;
+        }
+        let messageEl = jobEl.querySelector('.job-message');
+        if (data.message) {
+            if (!messageEl) {
+                messageEl = document.createElement('p');
+                messageEl.className = 'job-card__message job-message';
+                jobEl.querySelector('.job-card__body').appendChild(messageEl);
+            }
+            messageEl.textContent = data.message;
+        } else if (messageEl) {
+            messageEl.textContent = '';
+        }
+        if (data.file_url && !jobEl.querySelector('.job-download')) {
+            const footer = jobEl.querySelector('.job-card__footer') || jobEl;
+            const link = document.createElement('a');
+            link.href = data.file_url;
+            link.className = 'btn btn--text job-download';
+            link.textContent = 'Завантажити';
+            link.setAttribute('download', '');
+            footer.innerHTML = '';
+            footer.appendChild(link);
+        }
+    }
+
+    function poll() {
+        const pending = Array.from(list.querySelectorAll('.export-job')).filter((el) => !FINISHED.has(el.dataset.status));
+        if (!pending.length) {
+            return;
+        }
+        pending.forEach((jobEl) => {
+            fetch(jobEl.dataset.statusUrl, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+                .then((response) => (response.ok ? response.json() : Promise.reject(response)))
+                .then((data) => updateJobElement(jobEl, data))
+                .catch((error) => console.error('Не вдалося оновити статус експорту', error));
+        });
+        setTimeout(poll, 5000);
+    }
+
+    setTimeout(poll, 2000);
+    attachDeletionHandlers();
+    attachDatasetJsonToggles();
+})();
+</script>
+{% endblock %}

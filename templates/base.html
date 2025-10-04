@@ -1,0 +1,90 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="utf-8">
+    <title>{% block title %}CKAN Dashboard{% endblock %}</title>
+    <link rel="stylesheet" href="{% static 'styles.css' %}">
+</head>
+<body>
+<header class="site-header">
+    <div class="container">
+        <h1><a href="{% url 'dashboard:dataset_search' %}">CKAN Dashboard</a></h1>
+        <nav>
+            <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Перемкнути тему" data-theme="light">
+                <span class="theme-toggle__icon" aria-hidden="true"></span>
+                <span class="theme-toggle__text">Темна тема</span>
+            </button>
+            <div class="nav-auth">
+            {% if user.is_authenticated %}
+                <span class="welcome">Вітаємо, {{ user.username }}</span>
+                <a href="{% url 'logout' %}">Вихід</a>
+            {% else %}
+                <a href="{% url 'login' %}">Вхід</a>
+            {% endif %}
+            </div>
+        </nav>
+    </div>
+</header>
+<main class="container">
+    {% if messages %}
+        <ul class="messages">
+            {% for message in messages %}
+                <li class="message {{ message.tags }}">{{ message }}</li>
+            {% endfor %}
+        </ul>
+    {% endif %}
+    {% block content %}{% endblock %}
+</main>
+<footer class="site-footer container">
+    <small>CKAN API використовується для отримання відкритих даних.</small>
+</footer>
+<script>
+(function () {
+    const storageKey = 'dashboard-theme';
+    const body = document.body;
+    const toggle = document.getElementById('theme-toggle');
+
+    if (!toggle) {
+        return;
+    }
+
+    const textEl = toggle.querySelector('.theme-toggle__text');
+    const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+
+    function applyTheme(theme) {
+        if (theme === 'dark') {
+            body.classList.add('theme-dark');
+        } else {
+            body.classList.remove('theme-dark');
+            theme = 'light';
+        }
+        toggle.setAttribute('data-theme', theme);
+        if (textEl) {
+            textEl.textContent = theme === 'dark' ? 'Світла тема' : 'Темна тема';
+        }
+    }
+
+    const storedTheme = localStorage.getItem(storageKey);
+    const initialTheme = storedTheme || (prefersDark && prefersDark.matches ? 'dark' : 'light');
+    applyTheme(initialTheme);
+
+    toggle.addEventListener('click', () => {
+        const nextTheme = body.classList.contains('theme-dark') ? 'light' : 'dark';
+        applyTheme(nextTheme);
+        localStorage.setItem(storageKey, nextTheme);
+    });
+
+    if (prefersDark && prefersDark.addEventListener) {
+        prefersDark.addEventListener('change', (event) => {
+            const stored = localStorage.getItem(storageKey);
+            if (!stored) {
+                applyTheme(event.matches ? 'dark' : 'light');
+            }
+        });
+    }
+})();
+</script>
+{% block extra_scripts %}{% endblock %}
+</body>
+</html>
