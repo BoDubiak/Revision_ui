@@ -76,7 +76,7 @@ WSGI_APPLICATION = 'ckan_portal.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+        'NAME': os.environ.get('SQLITE_DATABASE_PATH', BASE_DIR / 'db.sqlite3'),
     }
 }
 
@@ -133,11 +133,18 @@ CKAN_BASE_URL = os.environ.get('CKAN_BASE_URL', 'https://demo.ckan.org')
 # Celery / Redis configuration
 CELERY_BROKER_URL = os.environ.get('CELERY_BROKER_URL', 'redis://127.0.0.1:6379/0')
 CELERY_RESULT_BACKEND = os.environ.get('CELERY_RESULT_BACKEND', CELERY_BROKER_URL)
+# Local and Compose workers share Redis but use different SQLite databases.
+CELERY_TASK_DEFAULT_QUEUE = os.environ.get('CELERY_TASK_DEFAULT_QUEUE', 'revision_local')
 CELERY_TASK_TRACK_STARTED = True
-CELERY_TASK_TIME_LIMIT = 60 * 15  # 15 minutes
+CELERY_TASK_SOFT_TIME_LIMIT = int(os.environ.get('CELERY_TASK_SOFT_TIME_LIMIT', str(60 * 14)))
+CELERY_TASK_TIME_LIMIT = int(os.environ.get('CELERY_TASK_TIME_LIMIT', str(60 * 15)))
 
 # CKAN request defaults
-CKAN_REQUEST_TIMEOUT = (5, 60)
+CKAN_CONNECT_TIMEOUT = int(os.environ.get('CKAN_CONNECT_TIMEOUT', '5'))
+CKAN_READ_TIMEOUT = int(os.environ.get('CKAN_READ_TIMEOUT', '120'))
+CKAN_REQUEST_TIMEOUT = (CKAN_CONNECT_TIMEOUT, CKAN_READ_TIMEOUT)
+CKAN_REQUEST_RETRIES = int(os.environ.get('CKAN_REQUEST_RETRIES', '1'))
+CKAN_RETRY_BACKOFF_SECONDS = float(os.environ.get('CKAN_RETRY_BACKOFF_SECONDS', '1'))
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'

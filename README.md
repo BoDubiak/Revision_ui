@@ -25,7 +25,7 @@
    ```
 4. Окремо запустіть Celery worker (не забудьте про брокера повідомлень):
    ```bash
-   celery -A ckan_portal worker -l info
+   celery -A ckan_portal worker -l info --pool=solo
    ```
 
 ## Тестування
@@ -39,6 +39,28 @@ python manage.py test dashboard
 - `media/exports/` – готові CSV/XLSX, назви файлів містять портал і timestamp.
 
 ## Docker швидкий старт
+
+Локальні Django і Celery використовують чергу `revision_local`, а сервіси Compose
+використовують `revision_docker`. Якщо запускаєте Django на Windows, запустіть
+також локальний worker з кроку 4, навіть якщо Redis працює в Docker.
+Після зміни черги перезапустіть Django і worker разом.
+SQLite у Docker зберігається у спільному volume `sqlite_data` для Django та Celery.
+Це прибирає залежність бази від файлового монтування Windows, яке може спричиняти
+`disk I/O error`. Локальний запуск продовжує використовувати `db.sqlite3` у корені
+проєкту; інший шлях можна задати через `SQLITE_DATABASE_PATH`.
+
+Якщо ви вже працювали з Docker і маєте дані в кореневому `db.sqlite3`, перед
+першим запуском оновленого стека зупиніть Django та worker і перенесіть базу.
+Команда відмовиться перезаписувати базу, яка вже існує у volume:
+
+```bash
+docker compose stop web worker
+docker compose run --rm --no-deps web python -c "import sqlite3; from pathlib import Path; src=sqlite3.connect('file:/app/db.sqlite3?mode=ro', uri=True); dst=Path('/data/db.sqlite3'); dst.touch(exist_ok=False); out=sqlite3.connect(dst); src.backup(out); out.close(); src.close()"
+```
+
+Кореневий файл зберігається. Не використовуйте `docker compose down -v`, якщо
+потрібно зберегти дані у volume.
+
 1. Скопіюйте `.env.example` у `.env` та за потреби оновіть параметри CKAN.
 2. Зберіть та запустіть стек:
    ```bash

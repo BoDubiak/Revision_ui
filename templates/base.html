@@ -3,14 +3,18 @@
 <html lang="uk">
 <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}CKAN Dashboard{% endblock %}</title>
     <link rel="stylesheet" href="{% static 'styles.css' %}">
 </head>
 <body>
 <header class="site-header">
     <div class="container">
-        <h1><a href="{% url 'dashboard:dataset_search' %}">CKAN Dashboard</a></h1>
-        <nav>
+        <a class="brand" href="{% url 'dashboard:dataset_search' %}" aria-label="CKAN Dashboard">
+            <span class="brand__mark" aria-hidden="true">C</span>
+            <span class="brand__text">CKAN Dashboard</span>
+        </a>
+        <nav class="site-nav" aria-label="Основна навігація">
             <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Перемкнути тему" data-theme="light">
                 <span class="theme-toggle__icon" aria-hidden="true"></span>
                 <span class="theme-toggle__text">Темна тема</span>
@@ -18,9 +22,9 @@
             <div class="nav-auth">
             {% if user.is_authenticated %}
                 <span class="welcome">Вітаємо, {{ user.username }}</span>
-                <a href="{% url 'logout' %}">Вихід</a>
+                <a class="nav-link" href="{% url 'logout' %}">Вихід</a>
             {% else %}
-                <a href="{% url 'login' %}">Вхід</a>
+                <a class="nav-link" href="{% url 'login' %}">Вхід</a>
             {% endif %}
             </div>
         </nav>

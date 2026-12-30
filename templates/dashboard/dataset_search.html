@@ -5,14 +5,9 @@
 {% block content %}
 <section class="page-header">
     <div class="page-header__intro">
-        <span class="badge badge--accent">CKAN Dashboard</span>
+        <span class="badge badge--accent">Data Operations</span>
         <h2>Пошук та експорт відкритих даних</h2>
-        <p>Знаходьте необхідні набори, аналізуйте їх склад та формуйте звіти одним кліком.</p>
-        <ul class="page-header__highlights">
-            <li>Підтримка приватних і публічних наборів</li>
-            <li>Експорт у CSV або Excel</li>
-            <li>Моніторинг активних завдань</li>
-        </ul>
+        <p>Керуйте запитами до CKAN, чергою експортів і готовими файлами з однієї робочої панелі.</p>
     </div>
     <div class="page-header__metric">
         <span class="metric-label">Набори в останньому пошуку</span>
@@ -34,7 +29,6 @@
                 <span class="badge badge--muted">Налаштування</span>
                 <h3>Параметри пошуку</h3>
             </div>
-            <p>Вкажіть портал, пошуковий запит та формат експорту, щоб розпочати.</p>
         </header>
         <div class="form-grid">
             <div class="form-field">
@@ -79,7 +73,6 @@
                 <span class="badge badge--muted">Експорти</span>
                 <h3>Останні завдання</h3>
             </div>
-            <p>Відстежуйте статус та завантажуйте сформовані файли.</p>
         </header>
         {% if export_jobs %}
         <ul id="export-jobs" class="job-list">

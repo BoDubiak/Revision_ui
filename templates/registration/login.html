@@ -3,21 +3,28 @@
 {% block title %}Увійти{% endblock %}
 
 {% block content %}
-<h2>Вхід до системи</h2>
-<p>Введіть свій логін і пароль, створений через адміністративну панель Django.</p>
-<form method="post" novalidate>
-    {% csrf_token %}
-    {{ form.non_field_errors }}
-    <div class="form-field">
-        {{ form.username.label_tag }}
-        {{ form.username }}
-        {{ form.username.errors }}
-    </div>
-    <div class="form-field">
-        {{ form.password.label_tag }}
-        {{ form.password }}
-        {{ form.password.errors }}
-    </div>
-    <button type="submit">Увійти</button>
-</form>
+<section class="auth-shell">
+    <form method="post" class="card auth-card" novalidate>
+        {% csrf_token %}
+        <header class="card__header">
+            <div>
+                <span class="badge badge--accent">Авторизація</span>
+                <h2>Вхід до системи</h2>
+            </div>
+            <p>Введіть облікові дані, створені в адміністративній панелі.</p>
+        </header>
+        {{ form.non_field_errors }}
+        <div class="form-field">
+            {{ form.username.label_tag }}
+            {{ form.username }}
+            {{ form.username.errors }}
+        </div>
+        <div class="form-field">
+            {{ form.password.label_tag }}
+            {{ form.password }}
+            {{ form.password.errors }}
+        </div>
+        <button type="submit" class="btn btn--primary">Увійти</button>
+    </form>
+</section>
 {% endblock %}

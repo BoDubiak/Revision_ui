@@ -5,11 +5,14 @@ services:
     command: python manage.py runserver 0.0.0.0:8000
     volumes:
       - .:/app
+      - sqlite_data:/data
     ports:
       - "8000:8000"
     env_file:
       - .env
     environment:
+      SQLITE_DATABASE_PATH: /data/db.sqlite3
+      CELERY_TASK_DEFAULT_QUEUE: revision_docker
       CELERY_BROKER_URL: redis://redis:6379/0
       CELERY_RESULT_BACKEND: redis://redis:6379/1
     depends_on:
@@ -22,9 +25,12 @@ services:
     command: celery -A ckan_portal worker -l info
     volumes:
       - .:/app
+      - sqlite_data:/data
     env_file:
       - .env
     environment:
+      SQLITE_DATABASE_PATH: /data/db.sqlite3
+      CELERY_TASK_DEFAULT_QUEUE: revision_docker
       CELERY_BROKER_URL: redis://redis:6379/0
       CELERY_RESULT_BACKEND: redis://redis:6379/1
     depends_on:
@@ -40,5 +46,8 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
+
+volumes:
+  sqlite_data:
 
 

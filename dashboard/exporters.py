@@ -1,11 +1,16 @@
 import csv
 import io
-from typing import Dict, Iterable, List, Sequence, Tuple
+import logging
+import time
+from typing import Callable, Dict, Iterable, List, Sequence, Tuple
 
 import requests
 from django.conf import settings
 from openpyxl import Workbook
 from openpyxl.utils import get_column_letter
+
+logger = logging.getLogger(__name__)
+RETRYABLE_STATUS_CODES = {502, 503, 504}
 
 
 class CKANExportError(Exception):
@@ -48,17 +53,74 @@ def get_timeout() -> Tuple[int, int]:
     return getattr(settings, 'CKAN_REQUEST_TIMEOUT', (5, 60))
 
 
-def fetch_dataset_page(base_url: str, params: Dict[str, str], headers: Dict[str, str]) -> Tuple[List[dict], int, str]:
+def get_retries() -> int:
+    return getattr(settings, 'CKAN_REQUEST_RETRIES', 1)
+
+
+def get_retry_backoff() -> float:
+    return getattr(settings, 'CKAN_RETRY_BACKOFF_SECONDS', 1)
+
+
+def request_ckan(url: str, params: Dict[str, str], headers: Dict[str, str]) -> requests.Response:
     timeout = get_timeout()
-    try:
-        response = requests.get(
-            f'{base_url}/api/3/action/package_search',
-            params=params,
-            headers=headers,
-            timeout=timeout,
-        )
-    except requests.RequestException as exc:
-        raise CKANExportError(f'Помилка під час звернення до CKAN: {exc}') from exc
+    retries = max(0, int(get_retries()))
+    last_exc = None
+    last_response = None
+
+    for attempt in range(retries + 1):
+        try:
+            response = requests.get(
+                url,
+                params=params,
+                headers=headers,
+                timeout=timeout,
+            )
+            if response.status_code not in RETRYABLE_STATUS_CODES:
+                return response
+            last_response = response
+            if attempt >= retries:
+                raise CKANExportError(
+                    f'CKAN портал тимчасово недоступний або не встиг обробити запит '
+                    f'(HTTP {response.status_code}). Спробуйте ще раз, зменште кількість '
+                    f'наборів на сторінку або повторіть експорт пізніше.'
+                )
+        except requests.Timeout as exc:
+            last_exc = exc
+            if attempt >= retries:
+                _, read_timeout = timeout
+                raise CKANExportError(
+                    'CKAN портал не відповів у відведений час. '
+                    f'Спробуйте ще раз, зменште кількість наборів або збільште CKAN_READ_TIMEOUT '
+                    f'(зараз {read_timeout} с).'
+                ) from exc
+        except requests.RequestException as exc:
+            last_exc = exc
+            if attempt >= retries:
+                raise CKANExportError(f'Помилка під час звернення до CKAN: {exc}') from exc
+
+        backoff = float(get_retry_backoff())
+        if last_response is not None:
+            logger.warning(
+                "Retrying CKAN request after HTTP %s: url=%s params=%s attempt=%s/%s",
+                last_response.status_code,
+                url,
+                params,
+                attempt + 1,
+                retries + 1,
+            )
+            last_response = None
+        if backoff > 0:
+            time.sleep(backoff * (attempt + 1))
+
+    raise CKANExportError(f'Помилка під час звернення до CKAN: {last_exc}')
+
+
+def fetch_dataset_page(base_url: str, params: Dict[str, str], headers: Dict[str, str]) -> Tuple[List[dict], int, str]:
+    response = request_ckan(
+        f'{base_url}/api/3/action/package_search',
+        params=params,
+        headers=headers,
+    )
 
     if response.status_code == 403:
         raise CKANExportError('Отримано відповідь 403 Forbidden. Перевірте права доступу або API ключ.')
@@ -83,39 +145,80 @@ def fetch_dataset_page(base_url: str, params: Dict[str, str], headers: Dict[str,
 
 
 
-def collect_all_datasets(base_url: str, headers: Dict[str, str], params: Dict[str, str], total: int | None) -> Tuple[List[dict], int]:
+def collect_all_datasets(
+    base_url: str,
+    headers: Dict[str, str],
+    params: Dict[str, str],
+    total: int | None,
+    progress_callback: Callable[[str, int, int | None, int | None], None] | None = None,
+) -> Tuple[List[dict], int]:
+    logger.info("Fetching CKAN datasets: base_url=%s q=%s rows=%s", base_url, params.get('q'), params.get('rows'))
+    if progress_callback:
+        progress_callback('fetching', 0, total, 0)
     datasets, total_first, _ = fetch_dataset_page(base_url, params, headers)
     if not total:
         total = total_first
     collected = list(datasets)
     page_size = int(params.get('rows') or len(collected) or 100)
+    logger.info("Fetched CKAN datasets page: base_url=%s collected=%s total=%s", base_url, len(collected), total)
+    if progress_callback:
+        progress_callback('fetched', len(collected), total, None)
 
     start = len(collected)
     while start < total:
         page_params = dict(params)
         page_params['start'] = start
+        logger.info("Fetching CKAN datasets page: base_url=%s start=%s rows=%s total=%s", base_url, start, page_size, total)
+        if progress_callback:
+            progress_callback('fetching', len(collected), total, start)
         page_datasets, _, _ = fetch_dataset_page(base_url, page_params, headers)
         if not page_datasets:
+            logger.info("Stopping CKAN dataset collection: base_url=%s start=%s empty_page=true", base_url, start)
             break
         collected.extend(page_datasets)
+        logger.info("Fetched CKAN datasets page: base_url=%s collected=%s total=%s", base_url, len(collected), total)
+        if progress_callback:
+            progress_callback('fetched', len(collected), total, None)
         if len(page_datasets) < page_size:
             break
         start = len(collected)
 
     return collected[:total], total
 
-def fetch_edrpou_lookup(base_url: str, headers: Dict[str, str], datasets: Sequence[dict]) -> Dict[str, str]:
+def fetch_edrpou_lookup(
+    base_url: str,
+    headers: Dict[str, str],
+    datasets: Sequence[dict],
+    progress_callback: Callable[[int, int, str], None] | None = None,
+) -> Dict[str, str]:
     """Collect edrpou codes for organizations referenced in datasets."""
     lookup: Dict[str, str] = {}
-    seen: set[str] = set()
-    timeout = get_timeout()
-
+    organizations: Dict[str, dict] = {}
     for dataset in datasets:
         organization = dataset.get('organization') or {}
         org_id = organization.get('name') or organization.get('id')
-        if not org_id or org_id in seen:
+        if org_id and org_id not in organizations:
+            organizations[org_id] = organization
+
+    timeout = get_timeout()
+    total = len(organizations)
+    logger.info("Fetching CKAN organization edrpou lookup: base_url=%s organizations=%s datasets=%s", base_url, total, len(datasets))
+
+    for index, (org_id, organization) in enumerate(organizations.items(), start=1):
+        if progress_callback:
+            progress_callback(index, total, org_id)
+
+        edrpou = organization.get('edrpou')
+        extras = _to_map(organization.get('extras'))
+        if not edrpou:
+            edrpou = extras.get('edrpou')
+        if edrpou:
+            lookup[org_id] = edrpou
+            title = organization.get('title')
+            if title:
+                lookup[title.lower()] = edrpou
             continue
-        seen.add(org_id)
+
         try:
             response = requests.get(
                 f'{base_url}/api/3/action/organization_show',
@@ -133,8 +236,8 @@ def fetch_edrpou_lookup(base_url: str, headers: Dict[str, str], datasets: Sequen
 
         result = data.get('result', {})
         edrpou = result.get('edrpou')
-        extras = result.get('extras') or {}
-        if not edrpou and isinstance(extras, dict):
+        extras = _to_map(result.get('extras'))
+        if not edrpou:
             edrpou = extras.get('edrpou')
 
         if edrpou:
@@ -143,6 +246,7 @@ def fetch_edrpou_lookup(base_url: str, headers: Dict[str, str], datasets: Sequen
             if title:
                 lookup[title.lower()] = edrpou
 
+    logger.info("Fetched CKAN organization edrpou lookup: base_url=%s organizations=%s matched=%s", base_url, total, len(lookup))
     return lookup
 
 
